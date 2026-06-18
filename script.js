@@ -150,30 +150,42 @@
     var fire=confettiFn();
     if(!fire)return;
 
-    var ox=x/window.innerWidth, oy=y/window.innerHeight;
-
     if(big){
       bigFinale(fire);
-    }else{
-      // a crisp two-stage cannon from the tapped button
-      fire({
-        particleCount:34, startVelocity:46, spread:62,
-        origin:{x:ox,y:oy}, colors:FX_COLORS,
-        ticks:120, gravity:1.05, scalar:0.95, decay:0.92,
-        shapes:['square','circle']
-      });
-      fire({
-        particleCount:14, startVelocity:30, spread:110,
-        origin:{x:ox,y:oy}, colors:FX_COLORS,
-        ticks:90, gravity:0.9, scalar:0.7
-      });
-      // streamer ribbons
-      fire({
-        particleCount:10, startVelocity:55, spread:42, angle:90,
-        origin:{x:ox,y:oy}, colors:FX_COLORS,
-        ticks:140, gravity:0.7, scalar:1.3, decay:0.94, drift:0.4
-      });
+      return;
     }
+
+    // Keep the tactile ring/flash/pop at the tap point, but launch confetti
+    // from a CENTERED origin pulled toward mid-screen so nothing flies off the
+    // right edge where the Done button sits. Aim upward into the visible area.
+    var raw=x/window.innerWidth;
+    var ox=Math.min(0.7,Math.max(0.3,raw*0.35+0.4)); // clamp toward center
+    var oy=0.62; // launch from lower-middle so the arc fills the screen
+
+    // main upward fountain
+    fire({
+      particleCount:50, startVelocity:52, spread:70, angle:90,
+      origin:{x:ox,y:oy}, colors:FX_COLORS,
+      ticks:160, gravity:1.0, scalar:1.0, decay:0.92,
+      shapes:['square','circle']
+    });
+    // two angled cannons fanning left and right, kept on-screen
+    fire({
+      particleCount:22, startVelocity:48, spread:55, angle:62,
+      origin:{x:ox,y:oy}, colors:FX_COLORS,
+      ticks:150, gravity:0.95, scalar:0.9
+    });
+    fire({
+      particleCount:22, startVelocity:48, spread:55, angle:118,
+      origin:{x:ox,y:oy}, colors:FX_COLORS,
+      ticks:150, gravity:0.95, scalar:0.9
+    });
+    // tall streamer ribbons straight up
+    fire({
+      particleCount:14, startVelocity:62, spread:34, angle:90,
+      origin:{x:ox,y:oy}, colors:FX_COLORS,
+      ticks:180, gravity:0.8, scalar:1.4, decay:0.94, drift:0.3
+    });
   }
 
   function bigFinale(fire){
@@ -224,7 +236,9 @@
     var b=document.createElement('div');
     b.className='fx-pop'+(big?' gold':'');
     b.textContent=big?'BOX PACKED':(Math.random()<0.5?praise[Math.floor(Math.random()*praise.length)]:'＋1');
-    b.style.left=x+'px';b.style.top=(y-10)+'px';
+    // keep the label fully on-screen even when the tap is near the right edge
+    var lx=Math.min(window.innerWidth-90,Math.max(90,x));
+    b.style.left=lx+'px';b.style.top=(y-10)+'px';
     document.body.appendChild(b);
     b.animate([
       {transform:'translate(-50%,-50%) scale(.5)',opacity:0},
