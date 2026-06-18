@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#17140F">
+<title>Flick</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="logo"><span class="spark"></span>Flick</div>
+    <div class="today-pill">Today <b id="todayCount">0</b></div>
+  </div>
+
+  <div class="panels">
+
+    <!-- ========= WRITE ========= -->
+    <section class="panel active" id="panel-write">
+      <h1>Write</h1>
+      <div class="composer">
+        <input id="taskInput" type="text" inputmode="text" autocomplete="off" enterkeyhint="done" maxlength="80" placeholder="Add a task">
+        <button class="addbtn" id="addBtn" disabled aria-label="Add">＋</button>
+      </div>
+      <div class="list-head">
+        <span class="lt">To do</span>
+        <span class="lc"><span id="queueCount">0</span> left</span>
+      </div>
+      <div class="queue" id="queue"></div>
+    </section>
+
+    <!-- ========= CLEAR ========= -->
+    <section class="panel" id="panel-clear">
+      <h1>Clear</h1>
+      <div class="clearlist" id="clearlist"></div>
+    </section>
+
+    <!-- ========= BOXES ========= -->
+    <section class="panel" id="panel-boxes">
+      <h1>Boxes</h1>
+      <div class="rec-scroll">
+        <div class="hero-num">
+          <div class="glow"></div>
+          <div class="k">Done</div>
+          <div class="v"><span id="recTotal">0</span><small>tasks</small></div>
+        </div>
+
+        <div class="prog-card">
+          <div class="prog-top">
+            <span class="pt">Next box</span>
+            <span class="pc"><b id="progNow">0</b> / 30</span>
+          </div>
+          <div class="prog-grid" id="progGrid"></div>
+        </div>
+
+        <div class="boxes-card">
+          <div class="boxes-top">
+            <span class="bt">Packed</span>
+            <span class="bc"><span id="boxCount">0</span> boxes</span>
+          </div>
+          <div class="box-grid" id="boxGrid"></div>
+        </div>
+
+        <div class="wipe-row">
+          <button class="wipe" id="wipeBtn">Reset</button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <nav class="tabbar">
+    <div class="tab-ind" id="tabInd"></div>
+    <button class="tab active" data-tab="write">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <span class="tl">Write</span>
+    </button>
+    <button class="tab" data-tab="clear">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <span class="tl">Clear</span>
+      <span class="badge hide" id="clearBadge">0</span>
+    </button>
+    <button class="tab" data-tab="boxes">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+      <span class="tl">Boxes</span>
+    </button>
+  </nav>
+
+<script>
+(function(){
+  "use strict";
+  var STORE_KEY='flick.v3';
+  var PER_BOX=30;
+
+  var S={queue:[],done:[],total:0,days:{},lastDoneKey:null};
+  var idSeq=1;
+
+  function save(){try{localStorage.setItem(STORE_KEY,JSON.stringify({S:S,idSeq:idSeq}));}catch(e){}}
+  function load(){
+    try{
+      var raw=localStorage.getItem(STORE_KEY);if(!raw)return;
+      var o=JSON.parse(raw);
+      if(o&&o.S){S=Object.assign({queue:[],done:[],total:0,days:{},lastDoneKey:null},o.S);idSeq=o.idSeq||1;}
+    }catch(e){}
+  }
+  function key(d){d=d||new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
+  function todayKey(){return key();}
+  function buzz(ms){if(navigator.vibrate){try{navigator.vibrate(ms);}catch(e){}}}
+  function esc(s){return s.replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function $(id){return document.getElementById(id);}
+
+  // ---------- tabs ----------
+  var tabs=Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  var panels={write:$('panel-write'),clear:$('panel-clear'),boxes:$('panel-boxes')};
+  var order=['write','clear','boxes'];
+  var tabInd=$('tabInd');
+  function go(name){
+    tabs.forEach(function(t){t.classList.toggle('active',t.dataset.tab===name);});
+    order.forEach(function(n){panels[n].classList.toggle('active',n===name);});
+    tabInd.style.transform='translateX('+(order.indexOf(name)*100)+'%)';
+    if(name==='clear')renderClear();
+    if(name==='boxes')renderBoxes();
+  }
+  tabs.forEach(function(t){t.addEventListener('click',function(){go(t.dataset.tab);});});
+
+  // ---------- WRITE ----------
+  var input=$('taskInput'),addBtn=$('addBtn'),queueEl=$('queue');
+  input.addEventListener('input',function(){addBtn.disabled=input.value.trim()==='';});
+  input.addEventListener('keydown',function(e){if(e.key==='Enter'&&input.value.trim())add();});
+  addBtn.addEventListener('click',function(){if(input.value.trim())add();});
+  function add(){
+    var text=input.value.trim();if(!text)return;
+    S.queue.push({id:idSeq++,text:text});
+    input.value='';addBtn.disabled=true;buzz(8);
+    renderQueue();updateBadges();save();input.focus();
+  }
+  function removeFromQueue(id){
+    S.queue=S.queue.filter(function(q){return q.id!==id;});
+    renderQueue();updateBadges();save();
+  }
+  function renderQueue(){
+    $('queueCount').textContent=S.queue.length;
+    if(S.queue.length===0){
+      queueEl.innerHTML='<div class="empty"><span class="big">✎</span>Nothing yet.</div>';
+      return;
+    }
+    queueEl.innerHTML=S.queue.map(function(q){
+      return '<div class="qitem"><span class="grip"></span><span class="qtext">'+esc(q.text)+'</span><button class="del" data-id="'+q.id+'" aria-label="Remove">×</button></div>';
+    }).join('');
+    Array.prototype.forEach.call(queueEl.querySelectorAll('.del'),function(b){
+      b.addEventListener('click',function(){removeFromQueue(+b.dataset.id);});
+    });
+  }
+
+  // ---------- CLEAR ----------
+  var clearlist=$('clearlist');
+  function renderClear(){
+    if(S.queue.length===0){
+      clearlist.innerHTML='<div class="empty"><span class="big">✓</span>All clear.</div>';
+      return;
+    }
+    clearlist.innerHTML=S.queue.map(function(q){
+      return '<div class="titem" data-id="'+q.id+'">'+
+        '<span class="ttext">'+esc(q.text)+'</span>'+
+        '<button class="done-btn" aria-label="Done">'+
+          '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 6"/></svg>Done'+
+        '</button></div>';
+    }).join('');
+    Array.prototype.forEach.call(clearlist.querySelectorAll('.titem'),function(row){
+      row.querySelector('.done-btn').addEventListener('click',function(){onComplete(row);});
+    });
+  }
+  function onComplete(row){
+    var id=+row.dataset.id;
+    var item=S.queue.find(function(q){return q.id===id;});
+    if(!item)return;
+    var prev=S.total;
+    var btn=row.querySelector('.done-btn');
+    var r=btn.getBoundingClientRect();
+    var ox=r.left+r.width/2, oy=r.top+r.height/2;
+
+    S.queue=S.queue.filter(function(q){return q.id!==id;});
+    recordDone(item.text);
+
+    btn.classList.add('fire');
+    var boxed=justCrossedBox(prev,S.total);
+    if(boxed){
+      window.__freshBox=true;
+      buzz([20,40,20,40,20,60,30]);
+      celebrate(ox,oy,true);
+    }else{
+      buzz([14,28,14]);
+      celebrate(ox,oy,false);
+    }
+    flashToday();
+    updateBadges();save();
+    row.classList.add('clearing');
+    setTimeout(function(){
+      if(S.queue.length===0)renderClear();else row.remove();
+    },340);
+  }
+  function recordDone(text){
+    var k=todayKey();
+    S.done.unshift({text:text,t:Date.now()});
+    if(S.done.length>1000)S.done.pop();
+    S.total++;
+    S.days[k]=(S.days[k]||0)+1;
+    S.lastDoneKey=k;
+    $('todayCount').textContent=S.days[todayKey()]||0;
+  }
+
+  /* ============================================================
+     REWARD FX  — origin-based burst at the tapped button
+     ============================================================ */
+  var FX={layer:null};
+  function fxLayer(){
+    if(!FX.layer){
+      FX.layer=document.createElement('div');
+      FX.layer.className='fx-layer';
+      document.body.appendChild(FX.layer);
+    }
+    return FX.layer;
+  }
+  var praise=['Nice','Yes','Boom','Clean','Sharp','Crisp','Done!','Snap'];
+  var FX_COLORS=['#FF6B2C','#FFB02C','#7C9070','#E8D9BC','#E04E12','#FFD56B'];
+  var GOLD=['#F4C76B','#FFE08A','#D8A765','#FFF0C2','#C8975A'];
+
+  function celebrate(x,y,big){
+    var L=fxLayer();
+    screenFlash(big);
+    shockwave(L,x,y,big);
+    if(big)shockwave(L,x,y,big,140);
+    sparks(L,x,y,big?28:16,big?GOLD:FX_COLORS);
+    confetti(big?46:24,big?GOLD:FX_COLORS);
+    popLabel(x,y,big);
+    if(big)streamers(L);
+  }
+
+  function screenFlash(big){
+    var f=document.createElement('div');
+    f.className='fx-flash'+(big?' gold':'');
+    document.body.appendChild(f);
+    f.animate(
+      [{opacity:0},{opacity:big?.55:.32,offset:.12},{opacity:0}],
+      {duration:big?520:300,easing:'ease-out'}
+    ).onfinish=function(){f.remove();};
+  }
+
+  function shockwave(L,x,y,big,size){
+    var s=size||(big?120:78);
+    var w=document.createElement('div');
+    w.className='fx-ring'+(big?' gold':'');
+    w.style.left=x+'px';w.style.top=y+'px';
+    w.style.width=w.style.height='20px';
+    L.appendChild(w);
+    w.animate([
+      {transform:'translate(-50%,-50%) scale(.2)',opacity:.9,borderWidth:'6px'},
+      {transform:'translate(-50%,-50%) scale('+(s/20)+')',opacity:0,borderWidth:'1px'}
+    ],{duration:big?720:520,easing:'cubic-bezier(.15,.6,.3,1)'}).onfinish=function(){w.remove();};
+  }
+
+  function sparks(L,x,y,n,palette){
+    for(var i=0;i<n;i++){(function(i){
+      var sp=document.createElement('div');
+      sp.className='fx-spark';
+      sp.style.left=x+'px';sp.style.top=y+'px';
+      sp.style.background=palette[i%palette.length];
+      L.appendChild(sp);
+      var ang=(i/n)*Math.PI*2+Math.random()*0.4;
+      var dist=50+Math.random()*90;
+      var tx=Math.cos(ang)*dist, ty=Math.sin(ang)*dist;
+      sp.animate([
+        {transform:'translate(-50%,-50%) translate(0,0) scale(1)',opacity:1},
+        {transform:'translate(-50%,-50%) translate('+tx+'px,'+ty+'px) scale(.2)',opacity:0}
+      ],{duration:420+Math.random()*260,easing:'cubic-bezier(.1,.7,.3,1)'}).onfinish=function(){sp.remove();};
+    })(i);}
+  }
+
+  function confetti(n,palette){
+    var L=fxLayer();
+    var cx=window.innerWidth/2,cy=window.innerHeight*0.46;
+    for(var i=0;i<n;i++){(function(i){
+      var c=document.createElement('div');
+      c.className='confetti'+(Math.random()<.4?' strip':'');
+      c.style.background=palette[i%palette.length];
+      c.style.left=cx+'px';c.style.top=cy+'px';
+      L.appendChild(c);
+      var ang=(Math.PI*(0.12+Math.random()*0.76))*-1;
+      var sp=110+Math.random()*170;
+      var tx=Math.cos(ang)*sp*(Math.random()<.5?-1:1);
+      var ty=Math.sin(ang)*sp-70;
+      var spin=Math.random()*900-450;
+      c.animate([
+        {transform:'translate(0,0) rotate(0deg)',opacity:1},
+        {transform:'translate('+(tx*0.7)+'px,'+(ty)+'px) rotate('+(spin*.5)+'deg)',opacity:1,offset:.45},
+        {transform:'translate('+tx+'px,'+(ty+window.innerHeight*0.9)+'px) rotate('+spin+'deg)',opacity:0}
+      ],{duration:1100+Math.random()*500,easing:'cubic-bezier(.2,.6,.4,1)'}).onfinish=function(){c.remove();};
+    })(i);}
+  }
+
+  function streamers(L){
+    // gold ribbons falling from the top edge on box-pack
+    for(var i=0;i<10;i++){(function(i){
+      var s=document.createElement('div');
+      s.className='fx-streamer';
+      s.style.background=GOLD[i%GOLD.length];
+      s.style.left=(8+Math.random()*84)+'vw';
+      s.style.top='-8vh';
+      L.appendChild(s);
+      var drift=(Math.random()*40-20);
+      s.animate([
+        {transform:'translate(0,0) rotate(0deg)',opacity:.95},
+        {transform:'translate('+drift+'px,'+(window.innerHeight*1.15)+'px) rotate('+(Math.random()*240-120)+'deg)',opacity:0}
+      ],{duration:1400+Math.random()*700,delay:Math.random()*220,easing:'cubic-bezier(.3,.5,.5,1)'}).onfinish=function(){s.remove();};
+    })(i);}
+  }
+
+  function popLabel(x,y,big){
+    var b=document.createElement('div');
+    b.className='fx-pop'+(big?' gold':'');
+    b.textContent=big?'BOX PACKED':(Math.random()<0.5?praise[Math.floor(Math.random()*praise.length)]:'＋1');
+    b.style.left=x+'px';b.style.top=(y-10)+'px';
+    fxLayer().appendChild(b);
+    b.animate([
+      {transform:'translate(-50%,-50%) scale(.5)',opacity:0},
+      {transform:'translate(-50%,-110%) scale('+(big?1.25:1.05)+')',opacity:1,offset:.25},
+      {transform:'translate(-50%,-150%) scale(1)',opacity:1,offset:.7},
+      {transform:'translate(-50%,-230%) scale(.95)',opacity:0}
+    ],{duration:big?1200:950,easing:'cubic-bezier(.2,.7,.3,1)'}).onfinish=function(){b.remove();};
+  }
+
+  function flashToday(){
+    var el=$('todayCount');
+    el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');
+  }
+
+
+  // ---------- BOXES ----------
+  function boxSVG(){
+    // cardboard box motif
+    return '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">'+
+      '<defs><linearGradient id="bf" x1="0" y1="0" x2="0" y2="1">'+
+      '<stop offset="0" stop-color="#D8A765"/><stop offset="1" stop-color="#B07E40"/></linearGradient>'+
+      '<linearGradient id="bs" x1="0" y1="0" x2="0" y2="1">'+
+      '<stop offset="0" stop-color="#B8853F"/><stop offset="1" stop-color="#8F6328"/></linearGradient></defs>'+
+      // top lid
+      '<path d="M10 18 L32 8 L54 18 L32 28 Z" fill="#E0B576"/>'+
+      // left face
+      '<path d="M10 18 L32 28 L32 56 L10 46 Z" fill="url(#bs)"/>'+
+      // right face
+      '<path d="M54 18 L32 28 L32 56 L54 46 Z" fill="url(#bf)"/>'+
+      // tape seam
+      '<path d="M32 28 L32 56" stroke="#7A5320" stroke-width="1.4" opacity=".5"/>'+
+      '<path d="M22 13 L44 23" stroke="#C99A56" stroke-width="2.4" opacity=".7"/>'+
+      // tape strip on top
+      '<path d="M21 17.5 L43 28 L43 24.5 L21 14 Z" fill="#EBD4A6" opacity=".75"/>'+
+      '</svg>';
+  }
+  function renderBoxes(){
+    $('recTotal').textContent=S.total;
+    var inProgress=S.total%PER_BOX;
+    var boxes=Math.floor(S.total/PER_BOX);
+
+    $('progNow').textContent=inProgress;
+    var grid=$('progGrid');
+    if(grid.children.length!==PER_BOX){
+      grid.innerHTML='';
+      for(var i=0;i<PER_BOX;i++){var c=document.createElement('div');c.className='cell';grid.appendChild(c);}
+    }
+    for(var j=0;j<PER_BOX;j++){
+      grid.children[j].classList.toggle('fill',j<inProgress);
+    }
+
+    $('boxCount').textContent=boxes;
+    var bg=$('boxGrid');
+    if(boxes===0){
+      bg.innerHTML='<div class="boxes-empty" style="grid-column:1/-1">Pack 30 tasks to seal your first box.</div>';
+      return;
+    }
+    var html='';
+    for(var b=0;b<boxes;b++){html+=boxSVG();}
+    bg.innerHTML=html;
+    if(window.__freshBox){
+      var last=bg.lastElementChild;
+      if(last)last.classList.add('fresh');
+      window.__freshBox=false;
+    }
+  }
+
+  function justCrossedBox(prevTotal,newTotal){
+    return Math.floor(newTotal/PER_BOX)>Math.floor(prevTotal/PER_BOX);
+  }
+
+  // ---------- wipe ----------
+  $('wipeBtn').addEventListener('click',function(){
+    if(!confirm('Reset everything? This cannot be undone.'))return;
+    S={queue:[],done:[],total:0,days:{},lastDoneKey:null};idSeq=1;
+    $('todayCount').textContent='0';
+    renderQueue();renderClear();renderBoxes();updateBadges();save();
+  });
+
+  // ---------- badges ----------
+  function updateBadges(){
+    var b=$('clearBadge');var n=S.queue.length;
+    b.textContent=n;b.classList.toggle('hide',n===0);
+  }
+
+  // ---------- init ----------
+  load();
+  $('todayCount').textContent=S.days[todayKey()]||0;
+  renderQueue();updateBadges();go('write');
+})();
+</script>
+</body>
+</html>
